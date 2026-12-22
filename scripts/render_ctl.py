@@ -345,6 +345,17 @@ def _find_gh() -> str | None:
     return None
 
 
+def _origin_repo() -> str:
+    """Resolve owner/repo from git origin remote URL."""
+    url = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=ROOT, text=True).strip()
+    url = url.rstrip("/").removesuffix(".git")
+    if url.startswith("git@github.com:"):
+        return url.split("git@github.com:", 1)[1]
+    if "github.com/" in url:
+        return url.split("github.com/", 1)[1]
+    raise ValueError(f"Unsupported origin remote URL: {url}")
+
+
 def _gh_available() -> bool:
     gh = _find_gh()
     if not gh:
@@ -357,15 +368,16 @@ def _run_remote(args, cfg: dict, project_dir: Path, start: int, stop: int, sampl
     gh = _find_gh()
     if not gh:
         raise RuntimeError("GitHub CLI ('gh') not found")
+    repo = _origin_repo()
     rel = project_rel(project_dir)
     qcfg = cfg["qualities"][args.quality]
     if args.rerun_failed:
-        print(f"[remote] Rerunning failed jobs for run {args.rerun_failed}...")
-        subprocess.run([gh, "run", "rerun", str(args.rerun_failed), "--failed"], cwd=ROOT, check=True)
+        print(f"[remote] Rerunning failed jobs for run {args.rerun_failed} on {repo}...")
+        subprocess.run([gh, "run", "rerun", str(args.rerun_failed), "--failed", "-R", repo], cwd=ROOT, check=True)
         run_id = str(args.rerun_failed)
     else:
         cmd = [
-            gh, "workflow", "run", "render.yml",
+            gh, "workflow", "run", "render.yml", "-R", repo,
             "-f", f"project={rel}",
             "-f", f"quality={args.quality}",
             "-f", f"chunks={args.chunks or qcfg['chunks']}",
@@ -377,7 +389,7 @@ def _run_remote(args, cfg: dict, project_dir: Path, start: int, stop: int, sampl
         subprocess.run(cmd, cwd=ROOT, check=True)
         time.sleep(3)
         out = subprocess.check_output(
-            [gh, "run", "list", "--workflow=render.yml", "--limit=1", "--json", "databaseId,url"],
+            [gh, "run", "list", "-R", repo, "--workflow=render.yml", "--limit=1", "--json", "databaseId,url"],
             cwd=ROOT,
         )
         run = json.loads(out)[0]
@@ -385,16 +397,19 @@ def _run_remote(args, cfg: dict, project_dir: Path, start: int, stop: int, sampl
         print(f"[remote] Dispatched run {run_id}: {run['url']}")
 
     t0 = time.monotonic()
-    watch = subprocess.run([gh, "run", "watch", run_id, "--exit-status"], cwd=ROOT)
+    watch = subprocess.run([gh, "run", "watch", run_id, "-R", repo, "--exit-status"], cwd=ROOT)
     if watch.returncode != 0:
         raise RuntimeError(
-            f"Remote run {run_id} failed. Rerun failed chunks with: gh run rerun {run_id} --failed"
+            f"Remote run {run_id} failed. Rerun failed chunks with: gh run rerun {run_id} --failed -R {repo}"
         )
     slug = rel.replace("/", "-")
     artifact_name = f"render-output-{slug}-{args.quality}"
     dl_dir = project_dir / "out" / f"run-{run_id}"
     dl_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run([gh, "run", "download", run_id, "-n", artifact_name, "-D", str(dl_dir)], cwd=ROOT, check=True)
+    subprocess.run(
+        [gh, "run", "download", run_id, "-R", repo, "-n", artifact_name, "-D", str(dl_dir)],
+        cwd=ROOT, check=True,
+    )
     dest = Path(args.out) if args.out else project_dir / "out" / f"{args.quality}.mp4"
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(dl_dir / f"{args.quality}.mp4", dest)
