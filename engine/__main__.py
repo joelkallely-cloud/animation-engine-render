@@ -26,9 +26,9 @@ def doctor():
         except Exception as e:
             report(name, False, e)
     try:
-        import moderngl
+        from .renderer import create_context
 
-        ctx = moderngl.create_standalone_context(require=330)
+        ctx = create_context()
         report("OpenGL >= 3.3", True, ctx.info["GL_VERSION"] + " | " + ctx.info["GL_RENDERER"])
         ctx.release()
     except Exception as e:
@@ -51,14 +51,26 @@ def doctor():
     return int(not ok)
 
 
+def _slice_frames(base, start_frame, end_frame):
+    start = base.start if start_frame is None else start_frame
+    stop = base.stop if end_frame is None else end_frame
+    if not (base.start <= start < stop <= base.stop):
+        raise ValueError(f"Frame range [{start}, {stop}) outside [{base.start}, {base.stop})")
+    return range(start, stop)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m engine")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor")
     sub.add_parser("voices")
     sub.add_parser("sheet").add_argument("video", type=Path)
+    join_p = sub.add_parser("join")
+    join_p.add_argument("--chunks", nargs="+", required=True, type=Path)
+    join_p.add_argument("--audio", required=True, type=Path)
+    join_p.add_argument("--out", required=True, type=Path)
     sizes = {"draft": 540, "preview": 1080, "final": 2160}
-    for cmd in ("new", "voice", "still", "render", "check"):
+    for cmd in ("new", "voice", "still", "render", "audio", "check"):
         p = sub.add_parser(cmd)
         p.add_argument("dir", type=Path)
         if cmd == "new":
@@ -79,6 +91,19 @@ def main():
         elif cmd == "render":
             p.add_argument("--quality", choices=sizes, default="draft")
             p.add_argument("--shot")
+            p.add_argument("--start-frame", type=int)
+            p.add_argument("--end-frame", type=int)
+            p.add_argument("--no-audio", action="store_true")
+            p.add_argument("--out", type=Path)
+            p.add_argument("--crf", type=int)
+            p.add_argument("--preset")
+            p.add_argument("--threads", type=int, default=4)
+        elif cmd == "audio":
+            p.add_argument("--shot")
+            p.add_argument("--start-frame", type=int)
+            p.add_argument("--end-frame", type=int)
+            p.add_argument("--out", type=Path, required=True)
+            p.add_argument("--bitrate", default="256k")
         else:
             p.add_argument("--video", type=Path)
     args = parser.parse_args()
@@ -94,6 +119,12 @@ def main():
         return 0
     if cmd == "sheet":
         sheet(args.video)
+        return 0
+    if cmd == "join":
+        from .export import join_chunks
+
+        join_chunks(args.chunks, args.audio, args.out)
+        print(args.out)
         return 0
     folder = args.dir
     if cmd == "new":
@@ -121,25 +152,37 @@ def main():
         else:
             parser.error("voice needs --text or --audio")
         return 0
-    import cv2 as cv
-
-    from .export import render
-    from .renderer import Renderer
 
     scene = runpy.run_path(str(folder / "scene.py"))["scene"]
     scenes = scene if isinstance(scene, dict) else {"": scene}
     if not scenes or any(name and not re.fullmatch(r"[\w-]+", name) for name in scenes):
         raise ValueError("Invalid variant names")
-    words = _validate(json.loads((folder / "words.json").read_text(encoding="utf-8-sig")))
     out = folder / "out"
     cache = Path(os.environ.get("ENGINE_CACHE") or folder / ".cache")
+    if cmd == "audio":
+        from .export import render_audio
+
+        if len(scenes) > 1:
+            raise ValueError("audio subcommand expects a single scene")
+        sc = next(iter(scenes.values()))
+        frames = _slice_frames(sc.frames(args.shot), args.start_frame, args.end_frame)
+        render_audio(sc, folder / "voice.mp3", frames, args.out, cache, bitrate=args.bitrate)
+        print(args.out)
+        return 0
+
+    import cv2 as cv
+
+    from .export import render
+    from .renderer import Renderer
+
+    words = _validate(json.loads((folder / "words.json").read_text(encoding="utf-8-sig")))
     items = []
     results = {}
     for name, scene in scenes.items():
         dest = out / name
         dest.mkdir(exist_ok=True, parents=True)
         if cmd == "render":
-            frames = scene.frames(args.shot)
+            frames = _slice_frames(scene.frames(args.shot), args.start_frame, args.end_frame)
         renderer = Renderer(scene, sizes[args.quality] if cmd == "render" else 540, words)
         try:
             if cmd == "still":
@@ -153,7 +196,20 @@ def main():
                         (f"{name} {t:g}s".strip(), cv.resize(im, (360, 640), interpolation=cv.INTER_AREA))
                     )
             elif cmd == "render":
-                render(renderer, folder / "voice.mp3", frames, dest / (args.quality + ".mp4"), cache)
+                target = args.out if args.out else dest / (args.quality + ".mp4")
+                if args.out and len(scenes) > 1:
+                    target = args.out.with_name(f"{args.out.stem}-{name}{args.out.suffix}")
+                render(
+                    renderer,
+                    folder / "voice.mp3",
+                    frames,
+                    target,
+                    cache,
+                    audio=not args.no_audio,
+                    crf=args.crf,
+                    preset=args.preset,
+                    threads=args.threads,
+                )
             else:
                 from .checks import check
 

@@ -64,3 +64,26 @@ class TestEngine(unittest.TestCase):
         scene = Scene(2, [Shot("one", 0, keys), Shot("two", 1, keys)], lambda m: None, lambda m, t: None)
         self.assertEqual(scene.frames("two"), range(30, 60))
         self.assertAlmostEqual(metrics(scene.shot(30), np.arange(30, 60) / 30)["isolated_jerk_pct"], 0)
+
+    def test_frame_range_and_chunk_splitting(self):
+        from engine.__main__ import _slice_frames
+        from scripts.render_ctl import load_config, split_chunks
+
+        self.assertEqual(_slice_frames(range(0, 60), 10, 30), range(10, 30))
+        with self.assertRaises(ValueError):
+            _slice_frames(range(0, 60), 30, 30)
+        with self.assertRaises(ValueError):
+            _slice_frames(range(0, 60), -1, 10)
+        with self.assertRaises(ValueError):
+            _slice_frames(range(0, 60), 0, 61)
+
+        chunks = split_chunks(0, 10, 4)
+        self.assertEqual([(c["start"], c["end"]) for c in chunks], [(0, 3), (3, 6), (6, 8), (8, 10)])
+        subset = split_chunks(0, 10, 4, only_chunks={1, 3})
+        self.assertEqual([c["index"] for c in subset], [1, 3])
+
+        cfg = load_config()
+        self.assertIn(cfg["runner"], cfg["allowed_free_runners"])
+        self.assertEqual(cfg["qualities"]["draft"]["width"], 540)
+        self.assertEqual(cfg["qualities"]["final"]["width"], 2160)
+

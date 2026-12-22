@@ -1,5 +1,6 @@
 """Single-pass portrait export with floating-point shutter accumulation."""
 
+import os
 from pathlib import Path
 
 import cv2 as cv
@@ -15,6 +16,21 @@ from ..export import _font, caption
 from ..lighting import SUNS, sunlight
 
 cv.setNumThreads(3)
+
+
+def create_context():
+    """Create a standalone OpenGL 3.3 context, with optional EGL backend on headless Linux."""
+    backend = os.environ.get("ENGINE_GL_BACKEND", "").strip()
+    if backend:
+        return gl.create_standalone_context(require=330, backend=backend)
+    try:
+        return gl.create_standalone_context(require=330)
+    except Exception:
+        if os.name != "nt":
+            return gl.create_standalone_context(require=330, backend="egl")
+        raise
+
+
 quad = """out vec2 uv;
 void main(){
     uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
@@ -80,7 +96,7 @@ class Renderer:
         self.words = [w for w in words if w["s"] >= scene.audio_start]
         self.w = width
         self.h = width * 16 // 9
-        ctx = self.ctx = gl.create_standalone_context(require=330)
+        ctx = self.ctx = create_context()
         print(ctx.info["GL_RENDERER"], flush=True)
         size = {540: (810, 1440), 1080: (1350, 2400), 2160: (2700, 4800)}[width]
         scale = 2 if width == 2160 else 1

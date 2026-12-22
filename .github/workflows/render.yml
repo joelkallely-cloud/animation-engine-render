@@ -1,0 +1,260 @@
+name: Render Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Project folder (e.g. stories/norad-santa-typo or examples/quick-test)"
+        required: true
+        type: string
+      quality:
+        description: "Render quality preset"
+        required: true
+        default: "draft"
+        type: choice
+        options:
+          - draft
+          - preview
+          - final
+      chunks:
+        description: "Chunk count (blank = use render.config.json)"
+        required: false
+        default: ""
+        type: string
+      start_frame:
+        description: "Start frame inclusive (blank = 0)"
+        required: false
+        default: ""
+        type: string
+      end_frame:
+        description: "End frame exclusive (blank = full length)"
+        required: false
+        default: ""
+        type: string
+      only_chunks:
+        description: "Comma-separated chunk indices to render (blank = all)"
+        required: false
+        default: ""
+        type: string
+      previous_run_id:
+        description: "Optional prior run ID to reuse unmodified chunks when rerunning failed chunks"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preflight:
+    name: Preflight & Chunk Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      project: ${{ steps.plan.outputs.project }}
+      slug: ${{ steps.plan.outputs.slug }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      total_chunk_count: ${{ steps.plan.outputs.total_chunk_count }}
+      start_frame: ${{ steps.plan.outputs.start_frame }}
+      end_frame: ${{ steps.plan.outputs.end_frame }}
+      crf: ${{ steps.plan.outputs.crf }}
+      preset: ${{ steps.plan.outputs.preset }}
+      threads: ${{ steps.plan.outputs.threads }}
+      audio_bitrate: ${{ steps.plan.outputs.audio_bitrate }}
+      python_version: ${{ steps.plan.outputs.python_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read Python version from config
+        id: cfg
+        run: |
+          python3 -c 'import json; c=json.load(open("render.config.json")); print("python_version=" + c["python_version"])' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.cfg.outputs.python_version }}
+          cache: pip
+          cache-dependency-path: requirements-render.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-render.txt
+
+      - name: Validate assets & build chunk matrix
+        id: plan
+        run: |
+          ARGS=("${{ inputs.project }}" "${{ inputs.quality }}" "--skip-samples")
+          if [ -n "${{ inputs.chunks }}" ]; then ARGS+=("--chunks" "${{ inputs.chunks }}"); fi
+          if [ -n "${{ inputs.start_frame }}" ]; then ARGS+=("--start-frame" "${{ inputs.start_frame }}"); fi
+          if [ -n "${{ inputs.end_frame }}" ]; then ARGS+=("--end-frame" "${{ inputs.end_frame }}"); fi
+          if [ -n "${{ inputs.only_chunks }}" ]; then ARGS+=("--only-chunks" "${{ inputs.only_chunks }}"); fi
+          python scripts/render_ctl.py preflight "${ARGS[@]}" > /tmp/plan.json
+          cat /tmp/plan.json
+          python - << 'PY'
+          import json, os
+          plan = json.load(open("/tmp/plan.json"))
+          cfg = json.load(open("render.config.json"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"project={plan['project']}\n")
+              out.write(f"slug={plan['project'].replace('/', '-')}\n")
+              out.write(f"matrix={json.dumps({'include': plan['chunks']})}\n")
+              out.write(f"total_chunk_count={plan['chunk_count']}\n")
+              out.write(f"start_frame={plan['start_frame']}\n")
+              out.write(f"end_frame={plan['end_frame']}\n")
+              out.write(f"crf={plan['crf']}\n")
+              out.write(f"preset={plan['preset']}\n")
+              out.write(f"threads={plan['threads']}\n")
+              out.write(f"audio_bitrate={plan['audio_bitrate']}\n")
+              out.write(f"python_version={cfg['python_version']}\n")
+          PY
+
+  render_audio:
+    name: Audio Mix (Full Range)
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.preflight.outputs.python_version }}
+          cache: pip
+          cache-dependency-path: requirements-render.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-render.txt
+
+      - name: Render audio track once
+        run: |
+          python -m engine audio "${{ needs.preflight.outputs.project }}" \
+            --start-frame "${{ needs.preflight.outputs.start_frame }}" \
+            --end-frame "${{ needs.preflight.outputs.end_frame }}" \
+            --bitrate "${{ needs.preflight.outputs.audio_bitrate }}" \
+            --out /tmp/audio.m4a
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-audio
+          path: /tmp/audio.m4a
+          retention-days: 3
+
+  render_chunk:
+    name: Chunk ${{ matrix.id }} (${{ matrix.start }}..${{ matrix.end }})
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.preflight.outputs.matrix) }}
+    env:
+      ENGINE_GL_BACKEND: egl
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Mesa EGL runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libglx-mesa0 libgles2 libgl1-mesa-dri
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.preflight.outputs.python_version }}
+          cache: pip
+          cache-dependency-path: requirements-render.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-render.txt
+
+      - name: Verify headless OpenGL
+        run: python -m engine doctor
+
+      - name: Render video chunk ${{ matrix.id }}
+        run: |
+          python -m engine render "${{ needs.preflight.outputs.project }}" \
+            --quality "${{ inputs.quality }}" \
+            --start-frame "${{ matrix.start }}" \
+            --end-frame "${{ matrix.end }}" \
+            --no-audio \
+            --crf "${{ needs.preflight.outputs.crf }}" \
+            --preset "${{ needs.preflight.outputs.preset }}" \
+            --threads "${{ needs.preflight.outputs.threads }}" \
+            --out "/tmp/chunk-${{ matrix.id }}.mp4"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.id }}
+          path: /tmp/chunk-${{ matrix.id }}.mp4
+          retention-days: 3
+
+  join_and_verify:
+    name: Join Chunks & Verify
+    needs: [preflight, render_audio, render_chunk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.preflight.outputs.python_version }}
+          cache: pip
+          cache-dependency-path: requirements-render.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-render.txt
+
+      - name: Download rendered chunks and audio
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/artifacts
+
+      - name: Backfill unchanged chunks from previous run (if partial rerun)
+        if: ${{ inputs.previous_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/prev_artifacts
+          gh run download "${{ inputs.previous_run_id }}" --pattern "chunk-*" --dir /tmp/prev_artifacts
+          for dir in /tmp/prev_artifacts/chunk-*; do
+            [ -d "$dir" ] || continue
+            base="$(basename "$dir")"
+            if [ ! -d "/tmp/artifacts/$base" ]; then
+              cp -r "$dir" "/tmp/artifacts/$base"
+            fi
+          done
+
+      - name: Join chunks with FFmpeg and add audio
+        run: |
+          mapfile -t CHUNKS < <(find /tmp/artifacts -type f -name 'chunk-*.mp4' | sort)
+          echo "Found ${#CHUNKS[@]} chunk(s), expected ${{ needs.preflight.outputs.total_chunk_count }}"
+          if [ "${#CHUNKS[@]}" -ne "${{ needs.preflight.outputs.total_chunk_count }}" ]; then
+            echo "Chunk count mismatch!" >&2
+            exit 1
+          fi
+          OUT_DIR="${{ needs.preflight.outputs.project }}/out"
+          mkdir -p "$OUT_DIR"
+          python -m engine join \
+            --chunks "${CHUNKS[@]}" \
+            --audio /tmp/artifacts/render-audio/audio.m4a \
+            --out "$OUT_DIR/${{ inputs.quality }}.mp4"
+
+      - name: Verify duration, resolution, frame count, and audio
+        run: |
+          OUT_DIR="${{ needs.preflight.outputs.project }}/out"
+          python scripts/render_ctl.py verify \
+            "${{ needs.preflight.outputs.project }}" \
+            "${{ inputs.quality }}" \
+            --start-frame "${{ needs.preflight.outputs.start_frame }}" \
+            --end-frame "${{ needs.preflight.outputs.end_frame }}" \
+            --video "$OUT_DIR/${{ inputs.quality }}.mp4" \
+            --json-out "$OUT_DIR/verify.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-output-${{ needs.preflight.outputs.slug }}-${{ inputs.quality }}
+          path: |
+            ${{ needs.preflight.outputs.project }}/out/${{ inputs.quality }}.mp4
+            ${{ needs.preflight.outputs.project }}/out/verify.json
+          retention-days: 3
