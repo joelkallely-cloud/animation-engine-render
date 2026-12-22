@@ -67,7 +67,7 @@ class TestEngine(unittest.TestCase):
 
     def test_frame_range_and_chunk_splitting(self):
         from engine.__main__ import _slice_frames
-        from scripts.render_ctl import load_config, split_chunks
+        from scripts.render_ctl import frame_weights, load_config, split_chunks
 
         self.assertEqual(_slice_frames(range(0, 60), 10, 30), range(10, 30))
         with self.assertRaises(ValueError):
@@ -82,8 +82,17 @@ class TestEngine(unittest.TestCase):
         subset = split_chunks(0, 10, 4, only_chunks={1, 3})
         self.assertEqual([c["index"] for c in subset], [1, 3])
 
+        shot = Shot("mix", 0, [(0, (0, 2, 6), (0, 1, 0), 55), (2, (0, 2, 6), (0, 1, 0), 55)], rush=((1.0, 2.0),))
+        scene = Scene(2, [shot], lambda m: None, lambda m, t: None)
+        w = frame_weights(scene, 0, 60, 1080)
+        balanced = split_chunks(0, 60, 4, weights=w)
+        self.assertEqual([c["start"] for c in balanced][0], 0)
+        self.assertEqual([c["end"] for c in balanced][-1], 60)
+        self.assertGreater(balanced[0]["frames"], balanced[-1]["frames"])
+
         cfg = load_config()
         self.assertIn(cfg["runner"], cfg["allowed_free_runners"])
-        self.assertEqual(cfg["qualities"]["draft"]["width"], 540)
-        self.assertEqual(cfg["qualities"]["final"]["width"], 2160)
+        self.assertEqual(cfg["default_quality"], "preview")
+        self.assertEqual(cfg["qualities"]["preview"]["width"], 1080)
+        self.assertEqual(cfg["qualities"]["preview"]["chunks"], 18)
 

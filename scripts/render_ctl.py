@@ -60,21 +60,75 @@ def load_scene_info(project_dir: Path):
     return loaded, frames
 
 
-def split_chunks(start: int, stop: int, chunk_count: int, only_chunks: set[int] | None = None) -> list[dict]:
-    """Split [start, stop) into evenly sized chunk descriptors."""
+def frame_weights(scene, start: int, stop: int, width: int) -> list[int]:
+    """Compute per-frame shutter-sample weights matching Renderer.draw()."""
+    weights = []
+    for f in range(start, stop):
+        shot = scene.shot(f)
+        t = f / scene.fps
+        quick = any(a <= t <= b for a, b in shot.fast)
+        rush = any(a <= t <= b for a, b in shot.rush)
+        samples = (10 if rush else 5 if quick else 2) if width == 540 else (20 if rush else 11 if quick else 5)
+        if width == 2160:
+            samples *= 2
+        weights.append(samples)
+    return weights
+
+
+def split_chunks(
+    start: int,
+    stop: int,
+    chunk_count: int,
+    only_chunks: set[int] | None = None,
+    weights: list[int] | None = None,
+) -> list[dict]:
+    """Split [start, stop) into contiguous chunk descriptors, balanced by weights when provided."""
     total = stop - start
     if total <= 0:
         raise ValueError(f"Empty frame range [{start}, {stop})")
     count = max(1, min(int(chunk_count), total))
-    base, rem = divmod(total, count)
+    if weights is not None and len(weights) != total:
+        raise ValueError(f"weights length {len(weights)} != frame count {total}")
+
     chunks = []
-    cur = start
+    if weights is None:
+        base, rem = divmod(total, count)
+        cur = start
+        for idx in range(count):
+            size = base + (1 if idx < rem else 0)
+            nxt = cur + size
+            if only_chunks is None or idx in only_chunks:
+                chunks.append({"index": idx, "id": f"{idx:04d}", "start": cur, "end": nxt, "frames": size})
+            cur = nxt
+        return chunks
+
+    prefix = [0]
+    for w in weights:
+        prefix.append(prefix[-1] + max(1, int(w)))
+    total_w = prefix[-1]
+    cur_off = 0
     for idx in range(count):
-        size = base + (1 if idx < rem else 0)
-        nxt = cur + size
+        rem_chunks = count - idx - 1
+        if rem_chunks == 0:
+            nxt_off = total
+        else:
+            target = prefix[cur_off] + (total_w - prefix[cur_off]) / (rem_chunks + 1)
+            max_off = total - rem_chunks
+            nxt_off = cur_off + 1
+            while nxt_off < max_off and abs(prefix[nxt_off + 1] - target) <= abs(prefix[nxt_off] - target):
+                nxt_off += 1
         if only_chunks is None or idx in only_chunks:
-            chunks.append({"index": idx, "id": f"{idx:04d}", "start": cur, "end": nxt, "frames": size})
-        cur = nxt
+            chunks.append(
+                {
+                    "index": idx,
+                    "id": f"{idx:04d}",
+                    "start": start + cur_off,
+                    "end": start + nxt_off,
+                    "frames": nxt_off - cur_off,
+                    "weight": prefix[nxt_off] - prefix[cur_off],
+                }
+            )
+        cur_off = nxt_off
     return chunks
 
 
@@ -227,22 +281,24 @@ def _parse_only_chunks(raw: str | None) -> set[int] | None:
 
 def cmd_preflight(args):
     cfg = load_config()
+    quality = args.quality or cfg.get("default_quality", "preview")
     project_dir = resolve_project(args.project)
     scene, base_frames = load_scene_info(project_dir)
     start = base_frames.start if args.start_frame is None else args.start_frame
     stop = base_frames.stop if args.end_frame is None else args.end_frame
     if not (base_frames.start <= start < stop <= base_frames.stop):
         raise ValueError(f"Range [{start}, {stop}) outside [{base_frames.start}, {base_frames.stop})")
-    qcfg = cfg["qualities"][args.quality]
+    qcfg = cfg["qualities"][quality]
     chunk_count = args.chunks or qcfg["chunks"]
     only = _parse_only_chunks(args.only_chunks)
-    chunks = split_chunks(start, stop, chunk_count, only)
+    weights = frame_weights(scene, start, stop, qcfg["width"])
+    chunks = split_chunks(start, stop, chunk_count, only, weights=weights)
     sample_info = {}
     if not args.skip_samples:
-        sample_info = render_sample_frames(project_dir, args.quality, start, stop, cfg)
+        sample_info = render_sample_frames(project_dir, quality, start, stop, cfg)
     payload = {
         "project": project_rel(project_dir),
-        "quality": args.quality,
+        "quality": quality,
         "width": qcfg["width"],
         "height": qcfg["height"],
         "crf": qcfg["crf"],
@@ -449,8 +505,43 @@ def _run_remote(args, cfg: dict, project_dir: Path, start: int, stop: int, sampl
     print(f"[remote] Downloaded & verified in {elapsed}s -> {dest} (logged to {log_path})")
 
 
+def _project_input_files(project_dir: Path) -> list[Path]:
+    files = [project_dir / f for f in ("scene.py", "voice.mp3", "words.json")]
+    files.extend(sorted(project_dir.glob("*.glsl")))
+    return [f for f in files if f.is_file()]
+
+
+def _sync_project_inputs(project_dir: Path, auto_push: bool) -> None:
+    """Ensure minimal render inputs for project_dir are committed and pushed to origin for remote runners."""
+    rel = project_rel(project_dir)
+    inputs = [p.relative_to(ROOT).as_posix() for p in _project_input_files(project_dir)]
+    if auto_push:
+        subprocess.run(["git", "add", "-f", "--", *inputs], cwd=ROOT, check=True)
+        staged = subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=ROOT, text=True).strip()
+        if staged:
+            subprocess.run(["git", "commit", "-m", f"Render inputs: {rel}"], cwd=ROOT, check=True)
+        subprocess.run(["git", "push", "origin", "HEAD"], cwd=ROOT, check=True)
+        return
+
+    for path in inputs:
+        tracked = subprocess.check_output(["git", "ls-files", "--", path], cwd=ROOT, text=True).strip()
+        if not tracked:
+            raise RuntimeError(
+                f"Remote render requires {path} on GitHub. Re-run with --push (stages only scene.py, voice.mp3, words.json, *.glsl)."
+            )
+        diff = subprocess.check_output(["git", "status", "--porcelain", "--", path], cwd=ROOT, text=True).strip()
+        if diff:
+            raise RuntimeError(
+                f"Local changes in {path} are not committed/pushed. Re-run with --push to sync before remote render."
+            )
+    ahead = subprocess.check_output(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=ROOT, text=True).strip()
+    if ahead != "0":
+        raise RuntimeError("Local branch has unpushed commits. Re-run with --push (or git push) before remote render.")
+
+
 def cmd_run(args):
     cfg = load_config()
+    args.quality = args.quality or cfg.get("default_quality", "preview")
     project_dir = resolve_project(args.project)
     scene, base_frames = load_scene_info(project_dir)
     start = base_frames.start if args.start_frame is None else args.start_frame
@@ -463,21 +554,29 @@ def cmd_run(args):
     qcfg = cfg["qualities"][args.quality]
     chunk_count = args.chunks or qcfg["chunks"]
     only = _parse_only_chunks(args.only_chunks)
-    chunks = split_chunks(start, stop, chunk_count, only)
+    weights = frame_weights(scene, start, stop, qcfg["width"])
+    chunks = split_chunks(start, stop, chunk_count, only, weights=weights)
 
-    print(f"Preflight OK: {project_rel(project_dir)} | {args.quality} ({qcfg['width']}x{qcfg['height']}) | frames {start}..{stop} ({stop - start} frames, {len(chunks)} chunks)")
+    print(
+        f"Preflight OK: {project_rel(project_dir)} | {args.quality} ({qcfg['width']}x{qcfg['height']}) | "
+        f"frames {start}..{stop} ({stop - start} frames, {len(chunks)} balanced chunks)"
+    )
     sample_info = {}
     if not args.skip_samples:
         sample_info = render_sample_frames(project_dir, args.quality, start, stop, cfg)
+        est_remote_sec = round(sample_info["estimated_local_sec"] * 1.85 / max(1, min(len(chunks), 20)) + 90, 1)
+        sample_info["estimated_remote_sec"] = est_remote_sec
         print(
             f"Samples rendered ({len(sample_info['samples'])} frames in {sample_info['sample_elapsed_sec']}s) | "
-            f"Local estimate: ~{sample_info['estimated_local_sec']}s ({sample_info['estimated_local_sec']/60:.1f} min)"
+            f"Est. local: ~{sample_info['estimated_local_sec']/60:.1f} min | "
+            f"Est. GitHub Actions ({len(chunks)} chunks): ~{est_remote_sec/60:.1f} min"
         )
 
     use_remote = not args.local and (_gh_available() or args.remote)
     if args.remote and not _gh_available():
         raise RuntimeError("GitHub CLI ('gh') is not installed or not authenticated. Run 'gh auth login'.")
     if use_remote:
+        _sync_project_inputs(project_dir, auto_push=args.push)
         _run_remote(args, cfg, project_dir, start, stop, sample_info)
     else:
         if not args.local:
@@ -493,7 +592,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("preflight", "verify", "run"):
         sp = sub.add_parser(name)
         sp.add_argument("project")
-        sp.add_argument("quality", choices=("draft", "preview", "final"), default="draft", nargs="?")
+        sp.add_argument("quality", choices=("draft", "preview", "final"), default=None, nargs="?")
         sp.add_argument("--start-frame", type=int)
         sp.add_argument("--end-frame", type=int)
         if name == "preflight":
@@ -511,6 +610,7 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--poc", action="store_true")
             sp.add_argument("--local", action="store_true")
             sp.add_argument("--remote", action="store_true")
+            sp.add_argument("--push", action="store_true")
             sp.add_argument("--skip-samples", action="store_true")
             sp.add_argument("--out")
     return p

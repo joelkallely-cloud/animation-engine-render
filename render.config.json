@@ -1,6 +1,7 @@
 {
   "python_version": "3.14",
   "fps": 30,
+  "default_quality": "preview",
   "runner": "ubuntu-24.04",
   "allowed_free_runners": [
     "ubuntu-latest",
@@ -8,10 +9,11 @@
     "ubuntu-22.04"
   ],
   "gl_backend": "egl",
-  "job_timeout_minutes": 45,
+  "job_timeout_minutes": 90,
   "audio_timeout_minutes": 10,
   "join_timeout_minutes": 15,
-  "artifact_retention_days": 3,
+  "artifact_retention_days": 1,
+  "cleanup_intermediate_artifacts": true,
   "poc_frames": 300,
   "samples_count": 3,
   "audio": {
@@ -25,7 +27,7 @@
       "crf": 17,
       "preset": "fast",
       "threads": 4,
-      "chunks": 4
+      "chunks": 12
     },
     "preview": {
       "width": 1080,
@@ -33,7 +35,7 @@
       "crf": 14,
       "preset": "fast",
       "threads": 4,
-      "chunks": 6
+      "chunks": 18
     },
     "final": {
       "width": 2160,
@@ -41,7 +43,7 @@
       "crf": 14,
       "preset": "slow",
       "threads": 4,
-      "chunks": 10
+      "chunks": 20
     }
   }
 }

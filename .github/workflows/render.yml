@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: "Project folder (e.g. stories/norad-santa-typo or examples/quick-test)"
+        description: "Project folder (e.g. stories/my-short or examples/avalanche)"
         required: true
         type: string
       quality:
-        description: "Render quality preset"
+        description: "Render quality preset (preview = 1080p)"
         required: true
-        default: "draft"
+        default: "preview"
         type: choice
         options:
           - draft
@@ -44,7 +44,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   preflight:
@@ -80,7 +80,7 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-render.txt
 
-      - name: Validate assets & build chunk matrix
+      - name: Validate assets & build balanced chunk matrix
         id: plan
         run: |
           ARGS=("${{ inputs.project }}" "${{ inputs.quality }}" "--skip-samples")
@@ -137,13 +137,13 @@ jobs:
         with:
           name: render-audio
           path: /tmp/audio.m4a
-          retention-days: 3
+          retention-days: 1
 
   render_chunk:
     name: Chunk ${{ matrix.id }} (${{ matrix.start }}..${{ matrix.end }})
     needs: preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -153,10 +153,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Mesa EGL runtime
+      - name: Ensure Mesa EGL runtime
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libglx-mesa0 libgles2 libgl1-mesa-dri
+          if ! dpkg -s libegl1 libgl1 libgl1-mesa-dri >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri
+          fi
 
       - uses: actions/setup-python@v5
         with:
@@ -186,7 +188,7 @@ jobs:
         with:
           name: chunk-${{ matrix.id }}
           path: /tmp/chunk-${{ matrix.id }}.mp4
-          retention-days: 3
+          retention-days: 1
 
   join_and_verify:
     name: Join Chunks & Verify
@@ -257,4 +259,15 @@ jobs:
           path: |
             ${{ needs.preflight.outputs.project }}/out/${{ inputs.quality }}.mp4
             ${{ needs.preflight.outputs.project }}/out/verify.json
-          retention-days: 3
+          retention-days: 1
+
+      - name: Clean up intermediate chunk and audio artifacts
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[] | select(.name == "render-audio" or (.name | startswith("chunk-"))) | .id' | \
+            while read -r aid; do
+              [ -n "$aid" ] && gh api -X DELETE "/repos/${{ github.repository }}/actions/artifacts/$aid" >/dev/null || true
+            done
