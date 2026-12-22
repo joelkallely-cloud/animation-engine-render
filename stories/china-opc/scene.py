@@ -1,14 +1,16 @@
-"""One Desk, Forty Bots — full <50s Short. Scene time = narration time (words.json).
+"""One Desk, Forty Bots — full <50s Short with 4 long, wide, sweeping shots.
 
-Shots (aligned to words.json sentence boundaries):
-  intro     0.00-5.95   Lin walks in alone, taps terminal, 40 bot-orbs ignite
-  scale     5.95-11.63  Pull up to isometric holographic grid + Hangzhou OPC signs
-  doubter   11.63-16.36 Ex-Boss mocks beside boxy toaster & printer
-  rival     16.36-21.41 Next-door 20-person agency pitches with Director Zhou
-  midnight  21.41-27.95 Hardest shot: coding/design/shipping bots + Yiwu->global orders
-  disaster  27.95-32.62 Boardroom buried in red memos, approvals & payroll discs
-  chef      32.62-40.34 Wait what? 1 chef + 18 sizzling pans vs crowd tugging 1 menu
-  callback  40.34-45.00 Dawn returns; 40 golden order cubes + Lin's still-hot coffee
+Shots (aligned to words.json, only 3 cuts across 45s):
+  opc_hub      0.00-16.36  Long continuous shot (Beats 1-3): Lin walks in, 40 bots ignite,
+                           wide crane-out to 40-desk holographic grid, sweep right to Ex-Boss
+                           mocking beside the toaster & printer.
+  night_shift 16.36-32.62  Long continuous tracking shot (Beats 4-6): wide boardroom pitch ->
+                           glides left across glass partition to Lin's bots + Yiwu->global arc ->
+                           sweeps back right as red memos & payroll discs bury the agency.
+  chef        32.62-40.34  Wide dolly-orbit across the analogy kitchen (Beat 7): Chef Lin +
+                           18 sizzling pans AND two cooks tugging one giant menu in wide view.
+  callback    40.34-45.00  Wide dawn orbital crane (Beat 8): 40 golden order cubes stacked behind
+                           Lin as she lifts her still-steaming coffee mug.
 """
 
 from math import cos, pi, sin
@@ -55,10 +57,11 @@ staff = [
 CAST = (lin, boss, zhou, *staff)
 
 LIN_X, LIN_Z = -0.3, -0.2
-BOARD_X, BOARD_Z = 11.2, -0.2
-STAFF_POS = [(-1.35, -1.35), (1.35, -1.35), (-1.45, 0.75), (1.45, 0.75)]
-YIWU_X, YIWU_Z = 2.5, -1.2
-GLOBE_POS = V(4.8, 2.95, -1.2)
+BOSS_X, BOSS_Z = 2.65, -0.05
+BOARD_X, BOARD_Z = 10.8, -0.2
+STAFF_POS = [(-1.45, -1.35), (1.45, -1.35), (-1.55, 0.8), (1.55, 0.8)]
+YIWU_X, YIWU_Z = 2.3, -1.2
+GLOBE_POS = V(4.6, 2.95, -1.2)
 CHEF_X, CHEF_Z = -11.5, -0.4
 
 
@@ -137,17 +140,18 @@ def _arc_point(p0, p1, apex_y, u):
 
 def world(m):
     # Continuous dark floor and back wall across all three stage zones.
-    m.box(V(0, -0.12, 0.5), (40, 0.24, 16), 35)
-    m.box(V(0, 4.8, -4.4), (40, 10.0, 0.4), 75)
+    m.box(V(0, -0.12, 0.5), (42, 0.24, 18), 35)
+    m.box(V(0, 4.8, -4.4), (42, 10.0, 0.4), 75)
 
     # Zone 1 (Center-Left): Lin's Hangzhou OPC workstation & wall signs.
     _desk_unit(m, V(LIN_X, 0, LIN_Z + 0.75))
+    _toaster_and_printer(m, V(BOSS_X + 0.95, 0, BOSS_Z + 0.45))
     # k=37 reads UV along local Z, so rotate +90deg around Y to face +Z.
-    m.box(V(LIN_X, 4.35, -4.08), (0.12, 0.68, 4.8), 37, 0, rot(pi / 2))
-    m.box(V(LIN_X - 1.35, 3.50, -4.08), (2.4, 0.56, 0.12), 50)
-    m.box(V(LIN_X + 1.35, 3.50, -4.08), (2.4, 0.56, 0.12), 51)
+    m.box(V(LIN_X + 0.5, 4.45, -4.08), (0.12, 0.68, 4.8), 37, 0, rot(pi / 2))
+    m.box(V(LIN_X - 0.9, 3.60, -4.08), (2.4, 0.56, 0.12), 50)
+    m.box(V(LIN_X + 1.9, 3.60, -4.08), (2.4, 0.56, 0.12), 51)
 
-    # Yiwu factory-gate silhouette & global shipping arch (visible in Beat 5).
+    # Yiwu factory-gate silhouette & global shipping arch.
     gx, gz = YIWU_X, YIWU_Z
     for sx in (-0.75, 0.75):
         m.box(V(gx + sx, 1.3, gz), (0.32, 2.6, 0.5), 38)
@@ -167,21 +171,21 @@ def world(m):
         prev = pt
 
     # Glass partition wall between Lin's OPC hub and the 20-person agency.
-    px = 7.2
+    px = 6.7
     m.box(V(px, 2.4, 0.0), (0.08, 4.8, 8.5), 49)
     for z in (-3.8, -1.2, 1.4, 4.0):
         m.rod(V(px, 0, z), V(px, 4.8, z), 0.055, 65)
 
     # Zone 2 (Right): 20-person agency boardroom.
-    m.box(V(BOARD_X, 0.02, 0.2), (7.6, 0.06, 8.2), 31)
-    m.box(V(BOARD_X, 1.05, BOARD_Z), (3.8, 0.12, 1.8), 44)
-    for sx in (-1.6, 1.6):
+    m.box(V(BOARD_X, 0.02, 0.2), (8.2, 0.06, 8.4), 31)
+    m.box(V(BOARD_X, 1.05, BOARD_Z), (4.0, 0.12, 1.8), 44)
+    for sx in (-1.7, 1.7):
         m.box(V(BOARD_X + sx, 0.5, BOARD_Z), (0.18, 1.0, 1.2), 65)
-    m.box(V(BOARD_X, 3.3, -3.95), (4.4, 2.4, 0.12), 31)
+    m.box(V(BOARD_X, 3.3, -3.95), (4.6, 2.4, 0.12), 31)
     for i, h in enumerate((0.55, 0.85, 1.15, 1.55)):
         m.box(V(BOARD_X - 1.1 + i * 0.72, 2.4 + h / 2, -3.84), (0.42, h, 0.08), 49 if i < 3 else 46)
 
-    # Zone 3 (Far Left): Analogy kitchen counter (Beat 7).
+    # Zone 3 (Far Left): Analogy kitchen counter (Shot 3).
     m.box(V(CHEF_X, 0.55, CHEF_Z + 1.05), (3.8, 1.1, 1.2), 65)
     m.box(V(CHEF_X, 1.12, CHEF_Z + 1.05), (3.9, 0.08, 1.26), 31)
     for ix in range(6):
@@ -193,7 +197,7 @@ def world(m):
 
 
 def _chef_hat(m, head, H):
-    """Tall pleated chef toque above Lin's head for Beat 7."""
+    """Tall pleated chef toque above Lin's head for Shot 3."""
     base = head + H @ V(0, 0.44, 0)
     m.shape(base, [0.34, 0.36, 0.42, 0.39, 0.01], [0.0, 0.25, 0.58, 0.74, 0.76], 31, 0, H, n=16)
 
@@ -236,102 +240,83 @@ def _pose_boardroom(m, t, panic=0.0):
 
 
 def animate(m, t):
-    if t < 5.95:
-        # --- Shot 1 (intro): Lin walks in, taps terminal, 40 bot-orbs ignite ---
+    if t < 16.36:
+        # --- Shot 1 (opc_hub, 0..16.36s): Beats 1-3 in ONE continuous sweeping shot ---
         if t < 2.1:
             walk_start = V(LIN_X - 2.1 * 2.0 * 0.40, 0, LIN_Z)
             head, H = walk(m, t, lin, walk_start, yaw=pi / 2, stride=0.40, cadence=2.0, id="lin")
             _mug(m, head + H @ V(-0.46, -0.58, 0.35), H, steam_t=t)
         else:
             tap = gesture(t, 2.25, 2.95)
+            look_boss = ease(11.4, 12.6, t)
             head, H = pose(
                 m,
                 t,
                 lin,
                 V(LIN_X, 0, LIN_Z),
-                turn=0.12 * sin(t * 2.0),
+                yaw=0.0,
+                turn=0.12 * sin(t * 2.0) * (1 - look_boss) + 0.45 * look_boss,
                 nod=-0.12 * tap,
                 hands=[
                     V(LIN_X - 0.44, 1.38, LIN_Z + 0.32),
                     lerp(V(LIN_X + 0.42, 1.32, LIN_Z + 0.28), V(LIN_X + 0.12, 1.18, LIN_Z + 0.65), tap),
                 ],
                 id="lin",
-                expression="smile" if t > 3.1 else "determined",
+                expression="smile" if 3.1 < t < 11.4 else "determined",
             )
             _mug(m, V(LIN_X - 0.44, 1.36, LIN_Z + 0.34), rot(0.1), steam_t=t)
+
         if t > 2.45:
             _bot_orbs(m, V(LIN_X, 0.2, LIN_Z + 0.3), t, 40, t - 2.45)
 
-    elif t < 11.63:
-        # --- Shot 2 (scale): Pull up into isometric holographic 40-desk grid ---
-        pose(
-            m,
-            t,
-            lin,
-            V(LIN_X, 0, LIN_Z),
-            turn=0.15 * sin(t * 1.4),
-            hands=[V(LIN_X - 0.45, 1.45, LIN_Z + 0.35), V(LIN_X + 0.45, 1.45, LIN_Z + 0.35)],
-            id="lin",
-            expression="determined",
-        )
-        _mug(m, V(LIN_X - 0.68, 1.10, LIN_Z + 0.72), rot(0.2), steam_t=t)
-        _bot_orbs(m, V(LIN_X, 0.2, LIN_Z + 0.3), t, 40, 3.0)
-        grid_on = ease(6.4, 9.8, t)
-        for ix in range(4):
-            for iy in range(3):
-                u = ease(ix * 0.15 + iy * 0.12, ix * 0.15 + iy * 0.12 + 0.35, grid_on)
-                if u > 0.05:
-                    _frame_box(
-                        m,
-                        V(LIN_X - 2.1 + ix * 1.4, 1.9 + iy * 1.1, -2.5),
-                        1.05 * u,
-                        0.68 * u,
-                        0.65 * u,
-                        k=49 if (ix + iy) % 2 == 0 else 46,
-                    )
+        # Holographic 40-desk grid blooms during Beat 2 and stays hovering above.
+        if t > 5.8:
+            grid_on = ease(6.0, 9.6, t)
+            for ix in range(4):
+                for iy in range(3):
+                    u = ease(ix * 0.14 + iy * 0.11, ix * 0.14 + iy * 0.11 + 0.35, grid_on)
+                    if u > 0.05:
+                        _frame_box(
+                            m,
+                            V(LIN_X - 2.0 + ix * 1.45, 2.0 + iy * 1.05, -2.55),
+                            1.05 * u,
+                            0.68 * u,
+                            0.65 * u,
+                            k=49 if (ix + iy) % 2 == 0 else 46,
+                        )
 
-    elif t < 16.36:
-        # --- Shot 3 (doubter): Ex-Boss mocks beside boxy toaster & printer ---
-        _toaster_and_printer(m, V(LIN_X + 2.05, 0, LIN_Z + 0.35))
-        point = gesture(t, 13.8, 15.6)
+        # Ex-Boss is continuously present at the toaster/printer cart; animates into Beat 3.
+        point = gesture(t, 13.6, 15.7)
+        boss_laugh = ease(11.6, 12.6, t)
         pose(
             m,
             t,
             boss,
-            V(LIN_X + 0.75, 0, LIN_Z + 0.1),
-            yaw=0.25,
-            turn=-0.18 + 0.22 * sin(t * 2.8),
-            nod=0.14 * sin(t * 6.0),
+            V(BOSS_X, 0, BOSS_Z),
+            yaw=-0.35,
+            turn=-0.15 + 0.22 * sin(t * 2.8) * boss_laugh,
+            nod=0.14 * sin(t * 6.0) * boss_laugh,
             hands=[
-                V(LIN_X + 0.35, 1.42, LIN_Z + 0.42),
-                lerp(V(LIN_X + 1.15, 1.42, LIN_Z + 0.45), V(LIN_X + 1.75, 1.48, LIN_Z + 0.40), point),
+                V(BOSS_X - 0.38, 1.42, BOSS_Z + 0.32),
+                lerp(
+                    V(BOSS_X + 0.38, 1.40, BOSS_Z + 0.32),
+                    V(BOSS_X + 0.88, 1.46, BOSS_Z + 0.32),
+                    point,
+                ),
             ],
             id="boss",
             expression="squint",
         )
-        pose(
-            m,
-            t,
-            lin,
-            V(LIN_X - 0.55, 0, LIN_Z - 0.4),
-            yaw=0.35,
-            hands=[V(LIN_X - 0.9, 1.35, LIN_Z - 0.1), V(LIN_X - 0.2, 1.35, LIN_Z - 0.1)],
-            id="lin",
-            expression="determined",
-        )
 
-    elif t < 21.41:
-        # --- Shot 4 (rival): Bright glass boardroom; Zhou pitches, crowd backs them ---
-        _pose_boardroom(m, t, panic=0.0)
-
-    elif t < 27.95:
-        # --- Shot 5 (midnight - HARDEST SHOT): Coding/design/shipping bots + Yiwu->global orders ---
+    elif t < 32.62:
+        # --- Shot 2 (night_shift, 16.36..32.62s): Beats 4-6 ONE continuous sweep across the glass ---
+        # Lin & her 40 bots + Yiwu parcels are active continuously on the left side.
         pose(
             m,
             t,
             lin,
             V(LIN_X, 0, LIN_Z),
-            turn=0.28 * ease(24.2, 26.2, t),
+            turn=0.28 * ease(24.0, 26.2, t),
             hands=[V(LIN_X - 0.42, 1.38, LIN_Z + 0.35), V(LIN_X + 0.48, 1.52 + 0.08 * sin(t * 4), LIN_Z + 0.42)],
             id="lin",
             expression="determined",
@@ -341,35 +326,42 @@ def animate(m, t):
             palette_seq.append(46)
         if t > 24.1:
             palette_seq.append(32)
-        _bot_orbs(m, V(LIN_X, 0.2, LIN_Z + 0.3), t, 40, 4.0, active_k=palette_seq, spread=1.05)
-        if t > 24.4:
-            for p_idx in range(9):
-                phase = ((t - 24.4) * 0.68 - p_idx * 0.14) % 1.0
-                if (t - 24.4) * 0.68 >= p_idx * 0.14:
-                    p_pos = _arc_point(V(YIWU_X, 2.35, YIWU_Z), GLOBE_POS, 1.25, phase)
-                    m.box(p_pos, (0.32, 0.26, 0.32), 46 if p_idx % 2 == 0 else 44, p_idx % 2, rot(phase * 4 + p_idx))
+        _bot_orbs(m, V(LIN_X, 0.2, LIN_Z + 0.3), t, 40, max(0.0, t - 20.5), active_k=palette_seq, spread=1.08)
 
-    elif t < 32.62:
-        # --- Shot 6 (disaster): Boardroom buried in red memos & payroll discs ---
-        buried = ease(28.4, 31.8, t)
+        if t > 23.6:
+            for p_idx in range(10):
+                phase = ((t - 23.6) * 0.68 - p_idx * 0.13) % 1.0
+                if (t - 23.6) * 0.68 >= p_idx * 0.13:
+                    p_pos = _arc_point(V(YIWU_X, 2.35, YIWU_Z), GLOBE_POS, 1.25, phase)
+                    m.box(
+                        p_pos,
+                        (0.32, 0.26, 0.32),
+                        46 if p_idx % 2 == 0 else 44,
+                        p_idx % 2,
+                        rot(phase * 4 + p_idx),
+                    )
+
+        # Boardroom (Zhou + 4 staff) continuously live on the right; memos rain in Beat 6.
+        buried = ease(28.2, 31.8, t)
         _pose_boardroom(m, t, panic=buried)
-        for j in range(28):
-            drop = ease(28.1 + j * 0.11, 28.55 + j * 0.11, t)
-            if drop <= 0.01:
-                continue
-            bx = BOARD_X + (j % 7 - 3) * 0.52 + 0.09 * sin(j * 2.1)
-            bz = BOARD_Z + ((j // 7) - 1.5) * 0.45
-            by = lerp(4.8, 1.18 + (j // 7) * 0.14, drop)
-            m.box(V(bx, by, bz), (0.48, 0.08, 0.34), 32, j % 2, roll(0.15 * sin(j)))
-        for k in range(14):
-            drop = ease(29.8 + k * 0.12, 30.2 + k * 0.12, t)
-            if drop > 0.02:
-                cx = BOARD_X + (k % 5 - 2) * 0.58
-                cy = lerp(4.9, 1.25 + (k // 5) * 0.12, drop)
-                m.ball(V(cx, cy, BOARD_Z + 0.45), (0.22, 0.05, 0.22), 48, n=10, m=5)
+        if t > 27.6:
+            for j in range(28):
+                drop = ease(27.9 + j * 0.11, 28.45 + j * 0.11, t)
+                if drop <= 0.01:
+                    continue
+                bx = BOARD_X + (j % 7 - 3) * 0.54 + 0.09 * sin(j * 2.1)
+                bz = BOARD_Z + ((j // 7) - 1.5) * 0.45
+                by = lerp(4.8, 1.18 + (j // 7) * 0.14, drop)
+                m.box(V(bx, by, bz), (0.48, 0.08, 0.34), 32, j % 2, roll(0.15 * sin(j)))
+            for k in range(14):
+                drop = ease(29.6 + k * 0.12, 30.05 + k * 0.12, t)
+                if drop > 0.02:
+                    cx = BOARD_X + (k % 5 - 2) * 0.58
+                    cy = lerp(4.9, 1.25 + (k // 5) * 0.12, drop)
+                    m.ball(V(cx, cy, BOARD_Z + 0.45), (0.22, 0.05, 0.22), 48, n=10, m=5)
 
     elif t < 40.34:
-        # --- Shot 7 (chef analogy): 1 chef + 18 sizzling pans vs 2 cooks tugging 1 menu ---
+        # --- Shot 3 (chef, 32.62..40.34s): Wide sweeping kitchen analogy ---
         stir = sin(t * 6.0)
         head, H = pose(
             m,
@@ -412,9 +404,9 @@ def animate(m, t):
             )
 
     else:
-        # --- Shot 8 (callback): Dawn returns; 40 golden order cubes + still-hot coffee ---
+        # --- Shot 4 (callback, 40.34..45.00s): Wide dawn orbital crane + 40 golden cubes ---
         lift = ease(41.2, 43.3, t)
-        head, H = pose(
+        pose(
             m,
             t,
             lin,
@@ -442,8 +434,8 @@ def animate(m, t):
                 )
 
 
-def _shot(name, start, keys, light="dusk", shadow_center=(0, 0, -0.5), rim=1.1, sd=0.22):
-    return Shot(name, start, keys, light=light, shadow=(shadow_center, 14), sd=sd, rim=rim)
+def _shot(name, start, keys, light="dusk", shadow_center=(0, 0, -0.5), shadow_scale=16, rim=1.15, sd=0.45):
+    return Shot(name, start, keys, light=light, shadow=(shadow_center, shadow_scale), sd=sd, rim=rim)
 
 
 scene = Scene(
@@ -452,86 +444,61 @@ scene = Scene(
     signs=("HANGZHOU OPC", "1 FOUNDER", "40 BOTS"),
     shots=[
         _shot(
-            "intro",
+            "opc_hub",
             0.0,
             [
-                (0.0, (-1.0, 2.25, 6.8), (-0.9, 1.85, -0.2), 54),
-                (2.4, (-0.5, 2.15, 5.4), (-0.3, 1.85, -0.1), 52),
-                (5.95, (-0.3, 2.35, 6.2), (-0.3, 2.0, -0.6), 54),
+                (0.0, (-1.8, 2.4, 8.2), (-0.8, 1.9, -0.2), 58, -1.2),
+                (2.8, (-0.8, 2.55, 7.6), (-0.2, 1.95, -0.3), 56, 0.5),
+                (6.0, (0.3, 3.25, 10.6), (0.0, 2.25, -1.1), 58, 1.4),
+                (10.8, (2.2, 3.85, 12.6), (0.4, 2.45, -1.7), 60, 0.8),
+                (13.2, (2.2, 2.55, 9.4), (1.55, 1.88, -0.1), 58, -0.8),
+                (16.36, (1.9, 2.45, 8.8), (1.5, 1.85, -0.05), 57, 0.0),
             ],
             light="dusk",
+            shadow_center=(1.0, 0, -0.5),
+            shadow_scale=18,
+            sd=0.52,
         ),
         _shot(
-            "scale",
-            5.95,
-            [
-                (5.95, (0.2, 2.6, 7.6), (-0.3, 2.2, -1.2), 54),
-                (11.63, (1.4, 3.25, 10.6), (-0.3, 2.55, -2.0), 56),
-            ],
-            light="dusk",
-        ),
-        _shot(
-            "doubter",
-            11.63,
-            [
-                (11.63, (1.45, 2.15, 6.2), (1.35, 1.72, -0.1), 50),
-                (16.36, (1.65, 2.1, 5.9), (1.45, 1.72, 0.0), 50),
-            ],
-            light="noon",
-        ),
-        _shot(
-            "rival",
+            "night_shift",
             16.36,
             [
-                (16.36, (BOARD_X - 1.2, 2.5, 8.2), (BOARD_X, 2.05, -0.8), 54),
-                (21.41, (BOARD_X + 1.0, 2.45, 7.8), (BOARD_X, 2.05, -1.0), 54),
-            ],
-            light="noon",
-            shadow_center=(BOARD_X, 0, -0.5),
-        ),
-        _shot(
-            "midnight",
-            21.41,
-            [
-                (21.41, (-0.3, 2.3, 6.8), (0.0, 2.05, -0.4), 54),
-                (24.0, (0.9, 2.45, 8.8), (1.1, 2.1, -0.7), 56),
-                (25.8, (1.8, 2.6, 10.4), (1.9, 2.15, -0.9), 56),
-                (27.95, (2.1, 2.7, 11.4), (2.1, 2.2, -1.0), 56),
+                (16.36, (9.4, 2.8, 9.8), (10.7, 2.05, -0.8), 58, 1.0),
+                (20.6, (11.8, 2.75, 9.4), (10.6, 2.05, -0.9), 58, -1.2),
+                (22.4, (4.2, 3.0, 11.4), (1.4, 2.1, -0.8), 58, -2.0),
+                (25.2, (1.2, 2.95, 12.2), (1.9, 2.15, -0.9), 60, 0.0),
+                (27.6, (3.2, 3.1, 12.8), (2.5, 2.2, -1.0), 60, 1.6),
+                (29.6, (9.2, 2.9, 10.6), (10.7, 2.0, -0.8), 58, 1.2),
+                (32.62, (11.4, 2.55, 8.8), (10.8, 1.95, -0.8), 56, -0.6),
             ],
             light="dusk",
-            shadow_center=(2.0, 0, -0.8),
-            rim=1.3,
-            sd=0.25,
-        ),
-        _shot(
-            "disaster",
-            27.95,
-            [
-                (27.95, (BOARD_X - 0.8, 2.45, 8.0), (BOARD_X, 1.95, -0.6), 54),
-                (32.62, (BOARD_X + 0.5, 2.3, 7.0), (BOARD_X, 1.9, -0.8), 53),
-            ],
-            light="dusk",
-            shadow_center=(BOARD_X, 0, -0.5),
+            shadow_center=(5.5, 0, -0.8),
+            shadow_scale=20,
+            rim=1.25,
+            sd=0.55,
         ),
         _shot(
             "chef",
             32.62,
             [
-                (32.62, (CHEF_X - 0.1, 2.45, 7.2), (CHEF_X - 0.1, 1.9, 0.2), 54),
-                (40.34, (CHEF_X + 3.45, 2.45, 7.9), (CHEF_X + 3.45, 1.85, 0.3), 54),
+                (32.62, (CHEF_X - 1.2, 2.75, 8.8), (CHEF_X + 0.3, 1.9, 0.2), 58, -1.2),
+                (36.5, (CHEF_X + 1.6, 3.15, 10.2), (CHEF_X + 1.6, 1.95, 0.2), 58, 0.0),
+                (40.34, (CHEF_X + 4.0, 2.65, 8.6), (CHEF_X + 3.1, 1.85, 0.3), 56, 1.2),
             ],
             light="noon",
             shadow_center=(CHEF_X + 1.6, 0, 0),
-            sd=0.25,
+            sd=0.50,
         ),
         _shot(
             "callback",
             40.34,
             [
-                (40.34, (-0.7, 2.25, 6.8), (-0.3, 1.95, -0.8), 54),
-                (45.0, (-0.3, 2.2, 5.6), (-0.3, 1.95, -0.6), 52),
+                (40.34, (-2.1, 2.75, 9.2), (-0.3, 2.05, -0.9), 58, -1.4),
+                (42.65, (-0.3, 2.35, 8.0), (-0.3, 2.0, -0.75), 56, 0.0),
+                (45.0, (1.4, 2.55, 7.6), (-0.3, 1.95, -0.6), 54, 1.2),
             ],
             light="dawn",
+            sd=0.22,
         ),
     ],
     world=world,
