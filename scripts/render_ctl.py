@@ -79,7 +79,9 @@ def split_chunks(start: int, stop: int, chunk_count: int, only_chunks: set[int] 
 
 
 def probe_video(video_path: Path) -> dict:
-    """Inspect video and audio streams using ffprobe/ffmpeg and engine.review.decode."""
+    """Inspect video and audio streams using ffprobe (or ffmpeg fallback) and engine.review.decode."""
+    import re
+
     import cv2 as cv
 
     from engine.audio import ffmpeg
@@ -106,6 +108,22 @@ def probe_video(video_path: Path) -> dict:
         parsed = json.loads(out)
         streams = parsed.get("streams", [])
         format_info = parsed.get("format", {})
+    else:
+        proc = subprocess.run([ff, "-hide_banner", "-i", str(video_path)], capture_output=True, text=True)
+        err = proc.stderr
+        if m := re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", err):
+            format_info["duration"] = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+        if m := re.search(r"Stream #\S+: Video:\s*(\w+)", err):
+            streams.append({"codec_type": "video", "codec_name": m.group(1)})
+        if m := re.search(r"Stream #\S+: Audio:\s*(\w+).*?(\d+)\s*Hz,\s*(stereo|mono)", err):
+            streams.append(
+                {
+                    "codec_type": "audio",
+                    "codec_name": m.group(1),
+                    "sample_rate": int(m.group(2)),
+                    "channels": 2 if m.group(3) == "stereo" else 1,
+                }
+            )
 
     cap = cv.VideoCapture(str(video_path))
     if not cap.isOpened():
