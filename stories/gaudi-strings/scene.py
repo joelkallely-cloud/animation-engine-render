@@ -50,7 +50,7 @@ def model_point(i, j, sag, R):
 
 
 def draw_net(m, t):
-    sag = 0.74 + 0.26 * ease(28.0, 33.0, t) if t < T_FLIP else 1.0
+    sag = (0.62 + 0.38 * ease(28.0, 33.0, t)) if t < T_FLIP else 1.0
     flip = ease(T_FLIP + 0.3, T_LOCK + 0.1, t)
     R = rz(pi * flip)
     bounce = 0.05 * sin(9 * (t - T_LOCK)) * exp(-2.5 * max(0, t - T_LOCK)) if t > T_LOCK else 0
@@ -100,6 +100,12 @@ def draw_net(m, t):
         bag = pivot + V(1.9 * sin(th), -1.9 * cos(th), 0)
         m.rod(pivot, bag, 0.011, 31)
         m.ball(bag, (0.11, 0.15, 0.1), 44, 0.8, n=8, m=6)
+
+    # a shot bag snaps free and drops right in front of the camera
+    if t < 2.6:
+        p = V(0.2, max(1.15, 4.9 - 4.4 * t * t), 1.5)
+        m.rod(V(0.2, 5.35, 1.5), p, 0.012, 31)
+        m.ball(p, (0.13, 0.17, 0.12), 44, 0.8, n=8, m=6)
 
     # stone vault locking in as the web inverts
     lock = ease(0.62, 1.0, flip)
@@ -373,7 +379,8 @@ def animate(m, t):
     # ── workshop people ────────────────────────────────────────────────
     if t < 43.0:
         look = turn(t, 0.0, 3.0, 0.0, 0.9) + turn(t, 26.0, 28.5, 0.0, -0.7)
-        g_nod = 0.16 * sin(3.2 * t) - 0.5 * gesture(t, 28.4, 31.5) + 0.18 * sin(7 * t) * ease(43.0, 43.6, t)
+        g_nod = (0.16 * sin(3.2 * t) + 0.55 * gesture(t, 1.0, 2.6)
+                 - 0.5 * gesture(t, 28.4, 31.5) + 0.18 * sin(7 * t) * ease(43.0, 43.6, t))
         h, H = pose(
             m, t, gaudi, G_W, yaw=0.35, turn=look,
             nod=g_nod, lean=0.04 * sin(2.1 * t),
@@ -455,7 +462,8 @@ def animate(m, t):
 workshop_shot = Shot(
     "workshop", 0,
     [
-        (0.0, (1.4, 2.0, 4.4), (-0.8, 2.4, 0.8), 54),
+        (0.0, (0.9, 3.6, 2.4), (0.0, 4.2, 0.8), 48),
+        (1.4, (1.2, 3.0, 3.6), (-0.2, 3.2, 0.6), 52, 1),
         (2.4, (0.6, 2.3, 5.6), (-0.9, 2.2, 0.5), 55, 1),
         (4.6, (-0.6, 2.6, 6.8), (-1.4, 2.0, 0.2), 56, -1),
         (7.5, (-1.4, 2.3, 8.2), (-2.0, 1.7, 0.2), 55, 0),
